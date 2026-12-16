@@ -1,3 +1,5 @@
+import '../services/report_cache.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:fl_chart/fl_chart.dart';
 
@@ -36,7 +38,7 @@ class _DashboardState extends State<Dashboard> {
       builder: (dialog) => AlertDialog(
         title: const Text('분석을 종료할까요?'),
         content: const Text(
-          '처음 화면으로 돌아가면 현재 분석 결과와 검색 조건이 사라져요. 원본 CSV는 그대로 남아요.',
+          '검색 조건은 초기화돼요. 최근 저장한 리포트는 같은 거래 파일을 열면 다시 볼 수 있어요.',
         ),
         actions: [
           TextButton(
@@ -65,6 +67,48 @@ class _DashboardState extends State<Dashboard> {
   };
   String peer = peers.keys.first;
   String? error;
+  bool restored = false, loadingCache = true;
+  late final String fileId = fingerprint(widget.items);
+  @override
+  void initState() {
+    super.initState();
+    restore();
+  }
+
+  Future<void> restore() async {
+    try {
+      final saved = await ReportCache.read(fileId, widget.items.length);
+      if (mounted && saved != null) {
+        result = saved;
+        restored = true;
+      }
+    } catch (_) {
+      error = '저장된 리포트를 읽지 못했어요. 기기 분석은 계속 사용할 수 있어요.';
+    } finally {
+      if (mounted) {
+        setState(() => loadingCache = false);
+      }
+    }
+  }
+
+  Future<void> clearReport() async {
+    try {
+      await ReportCache.clear();
+      if (mounted) {
+        setState(() {
+          result = null;
+          restored = false;
+          error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('저장된 리포트를 삭제하지 못했어요.')));
+      }
+    }
+  }
+
   Future<void> submit() async {
     setState(() {
       busy = true;
@@ -72,7 +116,28 @@ class _DashboardState extends State<Dashboard> {
     });
     try {
       final data = await analyze(widget.items, '', gemini, push);
-      if (mounted) setState(() => result = data);
+      final previous = result;
+      if (gemini && data['response_model'] == null) {
+        error = data['report'] ?? '추가 분석이 지연되고 있어요.';
+        if (previous?['response_model'] != null) {
+          return;
+        }
+        data.remove('report');
+      }
+      if (!gemini && previous?['response_model'] != null) {
+        data['report'] = previous!['report'];
+        data['response_model'] = previous['response_model'];
+      }
+      if (!mounted) return;
+      setState(() {
+        result = data;
+        restored = !gemini && data['response_model'] != null;
+      });
+      try {
+        await ReportCache.save(fileId, data);
+      } catch (_) {
+        error = '기기에 결과를 저장하지 못했어요.';
+      }
     } catch (_) {
       if (mounted) {
         setState(
@@ -388,10 +453,21 @@ class _DashboardState extends State<Dashboard> {
         const Padding(padding: EdgeInsets.all(28), child: Text('검색 결과가 없어요.')),
       if (page == 3) ...[
         panel([
+          const Text('최근 리포트', style: title),
+          const Text(
+            '마지막 서버 분석 1건을 기기에 암호화해 보관해요. 다른 파일을 분석하면 교체돼요.',
+            style: hint,
+          ),
+          TextButton(
+            onPressed: busy || loadingCache ? null : clearReport,
+            child: const Text('저장한 리포트 삭제'),
+          ),
+        ]),
+        panel([
           const Text('분석 서비스', style: title),
           const SizedBox(height: 12),
           Text(
-            '거래 분류 · ${data?["model"] ?? "기기 내 규칙"}\n이상 지출 탐지 · Isolation Forest\n소비 코멘트와 구독 검토 · Google Gemini API\n모델 · ${data?["response_model"] ?? data?["requested_model"] ?? "gemini-3.5-flash-lite"}\n서버 · FastAPI\n$endpoint\n알림 · Firebase Cloud Messaging',
+            '거래 분류 · ${data?["model"] ?? "기기 내 규칙"}\n이상 지출 탐지 · Isolation Forest\n구독 판정 · 결제 주기와 금액 규칙\n소비 코멘트 · Google Gemini API\n모델 · ${data?["response_model"] ?? data?["requested_model"] ?? "gemini-3.5-flash-lite"}\n서버 · FastAPI\n$endpoint\n알림 · Firebase Cloud Messaging',
             style: body,
           ),
           if (failed) Text(comment, style: hint),
@@ -406,8 +482,8 @@ class _DashboardState extends State<Dashboard> {
             contentPadding: EdgeInsets.zero,
             value: gemini,
             onChanged: busy ? null : (v) => setState(() => gemini = v),
-            title: const Text('머니루프 코멘트와 구독 검토'),
-            subtitle: const Text('분류별 합계와 구독 후보 서비스명만 Google에 전송해요.'),
+            title: const Text('AI 추가 코멘트'),
+            subtitle: const Text('분류별 합계만 Google에 전송해요.'),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -419,26 +495,22 @@ class _DashboardState extends State<Dashboard> {
         ]),
       ],
       if (page == 2) ...[
+        panel([
+          const Text('머니루프 코멘트', style: title),
+          const SizedBox(height: 12),
+          if (restored) const Text('저장된 리포트를 불러왔어요.', style: hint),
+          Text(spendingStory(items, category, won), style: body),
+          if (comment.isNotEmpty && !failed) ...[
+            const SizedBox(height: 16),
+            Text(comment, style: body),
+          ],
+          if (failed)
+            const Text('추가 코멘트를 받지 못했어요. 설정에서 연결 상태를 확인하세요.', style: hint),
+        ]),
         if (data != null) ...[
           panel([
-            const Text('머니루프 코멘트', style: title),
-            const SizedBox(height: 12),
-            Text(data['insight'] ?? data['summary'], style: body),
-            if (comment.isNotEmpty && !failed) ...[
-              const SizedBox(height: 16),
-              Text(comment, style: body),
-            ],
-            if (failed)
-              const Text('추가 코멘트를 받지 못했어요. 설정에서 연결 상태를 확인하세요.', style: hint),
-          ]),
-          panel([
             Text('구독 확인 · ${alerts.length}건', style: title),
-            Text(
-              data['verified'] == true
-                  ? '반복 결제 중 AI가 검토한 디지털 구독이에요.'
-                  : '가맹점과 결제 주기로 찾은 구독 후보예요.',
-              style: hint,
-            ),
+            Text('가맹점과 결제 주기로 찾은 구독 후보예요.', style: hint),
             if (alerts.isEmpty) const Text('확인할 구독이 없어요.', style: body),
             for (final item in alerts.take(3))
               Padding(
@@ -473,13 +545,16 @@ class _DashboardState extends State<Dashboard> {
         panel([
           const Text('전체 기간 분석 설정', style: title),
           const SizedBox(height: 10),
-          const Text('전체 거래의 날짜·가맹점·금액을 분석 서버로 전송해요.', style: body),
+          const Text(
+            '전체 거래의 날짜·가맹점·금액을 전송하고 최근 결과 1건을 기기에 암호화해 저장해요.',
+            style: body,
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: gemini,
             onChanged: busy ? null : (v) => setState(() => gemini = v),
-            title: const Text('머니루프 코멘트와 구독 검토'),
-            subtitle: const Text('분류별 합계와 구독 후보 서비스명을 Google에 전송해요.'),
+            title: const Text('AI 추가 코멘트'),
+            subtitle: const Text('분류별 합계만 Google에 전송해요.'),
           ),
           if (error != null)
             Text(error!, style: const TextStyle(color: Colors.red)),
@@ -488,13 +563,13 @@ class _DashboardState extends State<Dashboard> {
             width: double.infinity,
             child: FilledButton(
               style: primary,
-              onPressed: busy ? null : submit,
+              onPressed: busy || loadingCache ? null : submit,
               child: Text(
                 busy
                     ? '분석 중…'
                     : data == null
                     ? '서버로 보내고 분석'
-                    : '다시 분석하기',
+                    : '새로 분석하기',
               ),
             ),
           ),

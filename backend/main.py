@@ -74,22 +74,20 @@ def add_gemini_report(data):
     if not key:
         data['report'] = '설정에서 서버 API 키를 확인해 주세요.'
         return
-    prompt = '분류별 원화 합계만 근거로 한국어 소비 리포트를 작성하세요. 한 줄씩 핵심 패턴, 실천 가능한 점검 행동, 스스로 답할 질문을 제시하세요. 기간, 소득, 또래, 자산은 추정하지 말고 투자 조언과 마크다운은 제외하세요. 자료  '+str(data['totals'])
-    candidates = [line.split(' · ')[1].rsplit(' ', 1)[0] for line in data.get('alerts', [])]
-    body = {}
-    if candidates:
-        prompt += (' 다음 목록에서 OTT, AI, 음악 등 디지털 구독만 남기고 식당, 생활비, 일회성 결제는 제외하세요. '
-                   'report에는 소비 리포트, keep에는 유지할 서비스명만 정확히 입력하세요. ' + json.dumps(candidates, ensure_ascii=False))
-        body['generationConfig'] = {
-            'responseMimeType':'application/json',
-            'responseSchema':{'type':'OBJECT','required':['report','keep'],'properties':{
-                'report':{'type':'STRING'},'keep':{'type':'ARRAY','items':{'type':'STRING'}}}}}
+    prompt = (
+        '한국어 소비 코치로서 다음 원 단위 카테고리 합계만 사용하세요. '
+        '세 문단으로 짧게 쓰세요. 첫째, 큰 항목 두 개를 비교해 의미를 설명하세요. '
+        '둘째, 가장 큰 항목에 맞춰 이번 주 실행할 구체적 행동 하나를 제안하세요. '
+        '셋째, 일회성인지 반복 지출인지 확인할 질문 하나를 쓰세요. '
+        '항목이 하나면 비교를 생략하세요. 소득, 기간, 횟수나 결제 이유를 지어내지 마세요. '
+        '불필요한 제목, 마크다운, 투자 조언, 구독 판정은 제외하세요. '
+        + json.dumps(data['totals'], ensure_ascii=False))
     try:
         response = httpx.post(
             f'https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent',
             headers={'x-goog-api-key': key},
             timeout=httpx.Timeout(30, connect=8),
-            json={**body, 'contents': [{'role': 'user', 'parts': [{'text': prompt}]}]},
+            json={ 'contents': [{'role': 'user', 'parts': [{'text': prompt}]}]},
         )
         payload = response.raise_for_status().json()
         parts = payload['candidates'][0]['content']['parts']
@@ -98,15 +96,6 @@ def add_gemini_report(data):
                          and isinstance(part.get('text'), str)).strip()
         if not answer:
             raise ValueError()
-        if candidates:
-            parsed = json.loads(answer)
-            keep = parsed['keep']
-            answer = parsed['report']
-            if not isinstance(keep, list) or not isinstance(answer, str) or not answer.strip():
-                raise ValueError()
-            data['alerts'] = [line for line, name in zip(data['alerts'], candidates) if name in keep]
-            data['summary'] = data['summary'].split(' · 확인할 항목')[0] + f" · 구독 후보 {len(data['alerts'])}건"
-            data['verified'] = True
         version = payload.get('modelVersion')
         if isinstance(version, str) and version:
             data['response_model'] = version

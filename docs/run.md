@@ -20,7 +20,7 @@ python -m venv .venv
 
 개발용 단일 프로세스이며 인증이 없어서 외부에 공개하지 않는다. 에뮬레이터는 디버그에서 http://10.0.2.2:8000을 사용한다. 다른 서버는 flutter run --dart-define=SERVER_URL=https://호스트 형식으로 지정한다. 실제 거래는 신뢰하는 서버에만 보낸다.
 
-- 서버 환경변수 GEMINI_API_KEY를 설정하거나 기존 서버 종료 후 .\.venv\Scripts\python.exe -m backend.start_gemini 를 실행한다. 요청 모델은 gemini-3.5-flash-lite로 고정한다. Google이 다른 모델로 자동 연결할 수 있으므로 응답의 modelVersion이 제공되면 설정 탭에서 확인한다. 사용자가 동의하면 카테고리별 합계와 구독 후보 서비스명만 전송한다.
+- 서버 환경변수 GEMINI_API_KEY를 설정하거나 기존 서버 종료 후 .\.venv\Scripts\python.exe -m backend.start_gemini 를 실행한다. 요청 모델은 gemini-3.5-flash-lite로 고정한다. Google이 다른 모델로 자동 연결할 수 있으므로 응답의 modelVersion이 제공되면 설정 탭에서 확인한다. 사용자가 동의하면 카테고리별 합계만 전송한다.
 - Firebase 프로젝트에 com.example.money_loop를 등록한다. 앱 실행 시 --dart-define=변수명=값 옵션으로 FIREBASE_API_KEY, FIREBASE_APP_ID, FIREBASE_SENDER_ID, FIREBASE_PROJECT_ID를 각각 전달한다. 서비스 계정 파일은 저장소 밖에 두고 서버 환경변수 GOOGLE_APPLICATION_CREDENTIALS에 절대 경로를 지정한다.
 - 푸시는 분석 시 동의한 건만 대상으로 서버가 60초마다 확인한다. 백그라운드 수신을 확인한다. 서버 메모리에 토큰과 건수, 알림 해시를 보관하고 24시간 후 다음 점검에서 삭제한다. 재시작하면 사라진다. 새 거래는 CSV를 다시 업로드해야 한다.
 - API는 POST /analyze이며 /docs에서 JSON 입력 예시를 확인한다. 10건 이상에서 Isolation Forest가 이상치로 분류하고 금액이 중앙값의 두 배를 초과하면 서버 응답의 anomalies에 포함한다. 구독 서비스의 연속된 달 결제 간격이 26~35일이고 금액 차이가 10% 이내이면 정기 결제 후보로 본다.
