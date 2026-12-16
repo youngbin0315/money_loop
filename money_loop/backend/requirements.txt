@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+scikit-learn
+httpx
+firebase-admin
+transformers>=4.48,<5
+torch
+safetensors
