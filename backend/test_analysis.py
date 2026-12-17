@@ -72,13 +72,12 @@ class AnalysisTest(TestCase):
         for service in ('넷플릭스','ChatGPT','Gemini'):
             self.assertTrue(any(service in x for x in alerts))
 
-    def test_subscriptions_stay_local_to_server(self):
+    def test_only_known_subscriptions(self):
         from backend.main import add_gemini_report
         with patch.dict('os.environ', GEMINI_API_KEY='fake'), patch('backend.main.httpx.post') as post:
             post.return_value.raise_for_status.return_value.json.return_value = {
-                'candidates':[{'content':{'parts':[{'text':'소비 점검'}]}}]}
-            data = dict(totals={'구독':12000}, alerts=['정기 구독 후보 · 넷플릭스 12000원'])
+                'candidates':[{'content':{'parts':[{'text':'{"keep":["넷플릭스","식당"],"report":"점검"}'}]}}]}
+            data = dict(totals={},summary='',alerts=['정기 구독 후보 · 넷플릭스 1원 · 날짜','정기 구독 후보 · 티빙 1원 · 날짜'])
             add_gemini_report(data)
-            self.assertNotIn('넷플릭스', str(post.call_args))
-            self.assertEqual(data['report'], '소비 점검')
-            self.assertEqual(len(data['alerts']),1)
+            self.assertEqual(data['alerts'],['정기 구독 후보 · 넷플릭스 1원 · 날짜'])
+            self.assertTrue(data['verified'])
